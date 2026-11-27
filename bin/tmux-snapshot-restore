@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Restore the last tmux-resurrect snapshot when the tmux server starts.
+# tmux-continuum skips its restore when two clients start together (two terminal windows).
+set -u
+
+start="$(tmux display-message -p '#{start_time}')" || exit 0
+[ $(( $(date +%s) - start )) -lt 10 ] || exit 0
+sleep 1
+
+# tmux-resurrect does not start the program of a pane that is in the snapshot twice.
+dir="$(tmux show -gqv @resurrect-dir)"
+dir="${dir:-${XDG_DATA_HOME:-$HOME/.local/share}/tmux/resurrect}"
+snapshot="$dir/$(readlink "$dir/last")"
+if [ -f "$snapshot" ]; then
+  awk '!seen[$0]++' "$snapshot" > "$snapshot.tmp" && mv -f "$snapshot.tmp" "$snapshot"
+fi
+exec "$HOME/.local/share/tmux/plugins/tmux-resurrect/scripts/restore.sh"

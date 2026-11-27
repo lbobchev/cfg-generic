@@ -1,0 +1,23 @@
+# Keyboard bindings for Windows 11 + WSL (Alacritty runs as a Windows app;
+# hotkeys shell into WSL Debian via `wsl -d debian -- bash -lc`).
+# Installed to %APPDATA%\alacritty\bindings-wsl.toml by setup.sh (copied).
+[keyboard]
+bindings = [
+  { key = "F11", action = "ToggleFullscreen" },
+  { key = "F10", action = "Minimize" },
+  # Ctrl+V pastes text everywhere; Ctrl+C stays a pass-through so it can still interrupt.
+  { key = "V", mods = "Control", action = "Paste" },
+  { key = "T", mods = "Control", action = "ReceiveChar" },
+  # PowerToys remaps Ctrl+W to Ctrl+Backspace in all Windows apps; send ^W to WSL again.
+  { key = "Back", mods = "Control", chars = "\u0017" },
+  # tmux bindings for configuring (kept out of tmux.conf so session bindings stay clean)
+  { key = "Comma", mods = "Control", command = { program = "wsl", args = ["-d", "debian", "--", "bash", "-lc", "$HOME/.local/bin/open-alacritty-config.sh"] } },
+  { key = "Period", mods = "Control", command = { program = "wsl", args = ["-d", "debian", "--", "bash", "-lc", "tmux new-window 'nvim ~/.tmux.conf'"] } },
+  # theme-toggle: cycle dark<->light across alacritty+tmux+nvim+lazygit+shells
+  { key = "B", mods = "Control|Shift", command = { program = "wsl", args = ["-d", "debian", "--", "bash", "-lc", "$HOME/.local/bin/theme-toggle.sh"] } },
+  # bell-toggle: turn the bell sound on or off (the flash stays)
+  { key = "M", mods = "Control|Shift", command = { program = "wsl", args = ["-d", "debian", "--", "bash", "-lc", "$HOME/.local/bin/bell-toggle.sh"] } },
+  { key = "Home", mods = "Control", command = { program = "wsl", args = ["-d", "debian", "--", "bash", "-lc", "tmux send-keys 'cd ~' Enter"] } },
+  { key = "End", mods = "Control", command = { program = "wsl", args = ["-d", "debian", "--", "bash", "-lc", "tmux send-keys 'cd /' Enter"] } },
+  { key = "Slash", mods = "Control", command = { program = "wsl", args = ["-d", "debian", "--", "bash", "-lc", "tmux new-window 'nvim ~/.bashrc'"] } },
+]

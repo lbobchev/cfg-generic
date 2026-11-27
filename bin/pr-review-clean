@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# pr-review-clean -- remove the review worktrees of merged pull requests.
+#
+# Usage: pr-review-clean [--bg] [--force-now]
+#   --bg         run detached and return at once (for Claude Code and tmux hooks)
+#   --force-now  ignore the 5-minute interval between runs
+#
+# pr-review-open records each review in ~/.local/state/pr-review/worktrees/.
+# For each PR that is merged (ADO "completed", GitHub "MERGED"), this script
+# closes its -review tmux window and removes its worktree. It removes the
+# target-branch worktree when no recorded review uses it. A worktree with local
+# changes stays.
+set -uo pipefail
+
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/pr-review"
+REC_DIR="$STATE/worktrees"
+INTERVAL=300
+
+if [ "${1:-}" = "--bg" ]; then
+  shift
+  setsid "$0" "$@" </dev/null >/dev/null 2>&1 &
+  exit 0
+fi
+
+mkdir -p "$REC_DIR"
+log() { printf '%s clean: %s\n' "$(date '+%F %T')" "$*" >> "$STATE/log"; }
+
+exec 9>"$STATE/clean.lock"
+flock -n 9 || exit 0
+
+stamp="$STATE/clean.last"
+if [ "${1:-}" != "--force-now" ] && [ -f "$stamp" ] &&
+   [ $(( $(date +%s) - $(stat -c %Y "$stamp") )) -lt "$INTERVAL" ]; then
+  exit 0
+fi
+touch "$stamp"
+
+field() { grep -m1 "^$1=" "$2" | cut -d= -f2-; }
+
+merged() {
+  local url="$1" status
+  if [[ "$url" =~ ^https://dev\.azure\.com/([^/]+)/.*/pull[Rr]equest/([0-9]+) ]]; then
+    status="$(az repos pr show --id "${BASH_REMATCH[2]}" --organization "https://dev.azure.com/${BASH_REMATCH[1]}" \
+      --query status -o tsv 2>/dev/null | tr -d '\r')"
+    [ "$status" = "completed" ]
+  elif [[ "$url" =~ ^https://github\.com/ ]]; then
+    status="$(gh pr view "$url" --json state -q .state 2>/dev/null)"
+    [ "$status" = "MERGED" ]
+  else
+    return 1
+  fi
+}
+
+remove_worktree() {
+  local clone="$1" wt="$2"
+  [ -d "$wt" ] || return 0
+  [ -L "$wt/node_modules" ] && rm -f "$wt/node_modules"
+  if git -C "$clone" worktree remove "$wt" 2>>"$STATE/log"; then
+    log "removed $wt"
+  else
+    log "kept $wt: it has local changes"
+    return 1
+  fi
+}
+
+for rec in "$REC_DIR"/*.env; do
+  [ -e "$rec" ] || continue
+  url="$(field URL "$rec")" key="$(field KEY "$rec")"
+  clone="$(field CLONE "$rec")" pr_wt="$(field PR_WT "$rec")"
+  merged "$url" || continue
+  log "merged: $url"
+  if [ -d "$pr_wt" ] && [ -n "$(git -C "$pr_wt" status --porcelain 2>/dev/null)" ]; then
+    log "kept $pr_wt and its window: it has local changes"
+    continue
+  fi
+  if tmux info >/dev/null 2>&1; then
+    tmux list-windows -a -F $'#{window_id}\t#{@review_pr}' 2>/dev/null |
+      while IFS=$'\t' read -r wid wkey; do
+        [ "$wkey" = "$key" ] && tmux kill-window -t "$wid" && log "closed the review window of $key"
+      done
+  fi
+  remove_worktree "$clone" "$pr_wt" && rm -f "$rec"
+done
+
+# Target-branch worktrees that no recorded review uses.
+for wt in "${PR_REVIEW_DIR:-$HOME/review}"/*; do
+  [ -d "$wt" ] && [ -e "$wt/.git" ] || continue
+  [[ "$(basename "$wt")" =~ -pr[0-9]+$ ]] && continue
+  if ! grep -qsx "BASE_WT=$wt" "$REC_DIR"/*.env; then
+    clone="$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+    [ -n "$clone" ] && remove_worktree "${clone%/.git}" "$wt"
+  fi
+done

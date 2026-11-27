@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Save a tmux-resurrect snapshot, but not while a new server can still be restoring the last one.
+# tmux-continuum also saves through this script (@resurrect-save-script-path).
+set -u
+
+min_age=120
+start="$(tmux display-message -p '#{start_time}')" || exit 0
+[ $(( $(date +%s) - start )) -ge "$min_age" ] || exit 0
+
+# Two saves in the same second write to the same file, and each pane is then in it twice.
+state="${XDG_STATE_HOME:-$HOME/.local/state}"
+mkdir -p "$state"
+exec 9>"$state/tmux-snapshot-save.lock"
+flock -n 9 || exit 0
+"$HOME/.local/share/tmux/plugins/tmux-resurrect/scripts/save.sh" quiet

@@ -1,0 +1,4 @@
+- [cfg repo layout](cfg-repo-layout.md) — which live files are symlinks into ~/cfg and which are copies; branch-switch gotcha
+- [Neovim language scope](nvim-machine-scope.md) — C#/.NET, TS/Angular, Lua, YAML/Bicep/Terraform, Markdown only
+- [Windows Alacritty gotchas](windows-alacritty-fonts.md) — font names, font loading, import reload, bell.command
+- [PR review windows](pr-review-windows.md) — hook opens a Diffview review window when Claude creates the user's PR

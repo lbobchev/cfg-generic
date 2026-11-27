@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# tmux-resurrect post-save hook: record the Claude Code session ID that runs in each tmux pane.
+# The map is stored next to the snapshot that `last` points to, so a restore reads the matching map.
+set -u
+# The tmux server PATH does not have ~/.local/bin, where jq can be.
+PATH="$HOME/.local/bin:$PATH"
+
+dir="${XDG_DATA_HOME:-$HOME/.local/share}/tmux/resurrect"
+snapshot="$(readlink "$dir/last")" || exit 0
+tmp="$(mktemp)"
+
+tmux list-panes -a -F '#{session_name}:#{window_index}.#{pane_index}	#{pane_pid}' |
+  while IFS=$'\t' read -r key pane_pid; do
+    for pid in $(pgrep -P "$pane_pid" -x claude); do
+      id="$(jq -r '.sessionId // empty' "$HOME/.claude/sessions/$pid.json" 2>/dev/null)"
+      [ -n "$id" ] && printf '%s\t%s\n' "$key" "$id"
+    done
+  done > "$tmp"
+
+mv -f "$tmp" "$dir/$snapshot.claude.tsv"
+
+for map in "$dir"/*.claude.tsv; do
+  [ -e "${map%.claude.tsv}" ] || rm -f "$map"
+done

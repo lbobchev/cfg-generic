@@ -1,0 +1,10 @@
+- [Mobile app Artifacts tab](mobile-app-artifacts-tab.md) — Artifacts is a top-level tab in the Claude mobile app
+- [WSL Node toolchain](wsl-node-toolchain.md) — use nvm's Linux npm in WSL; a TLS-intercepting VPN breaks Node installs
+- [PR vs work item references](feedback-pr-vs-workitem-references.md) — in Azure DevOps use !id for PRs, #id only for work items
+- [Check branch before commit](feedback-check-branch-before-commit.md) — other sessions can switch branches in a shared working copy
+- [Edit in the original checkout](feedback-edit-in-original-checkout.md) — the user reviews in the IDE in the main folder, not in worktrees
+- [Model delegation](feedback-model-delegation.md) — strongest model plans and writes a spec; Sonnet writes code and HTML/MD
+- [No change-narration comments](feedback-no-change-narration-comments.md) — no comments that describe or justify the change
+- [Library source clones](feedback-library-source-clones.md) — read in-house library source in ~/dev before decompiling packages
+- [Test fake registration](feedback-test-fake-registration.md) — declare fakes as variables with the others, no comments
+- [App Insights query clips timespan](az-appinsights-query-clips-timespan.md) — use the Log Analytics REST API for longer ranges

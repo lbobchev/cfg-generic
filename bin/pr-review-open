@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# pr-review-open -- open a tmux window that reviews a pull request in Neovim
+# (diffview.nvim: target branch vs PR branch, LSP on the PR side).
+#
+# Usage: pr-review-open <PR URL> [window-name] [local-repo]
+#   <PR URL>    https://dev.azure.com/<org>/<project>/_git/<repo>/pullrequest/<id>
+#               https://github.com/<owner>/<repo>/pull/<n>
+#   window      default: <repo>-<id>; "-review" is always appended.
+#   local-repo  a checkout of the same repository, for example where the PR was raised.
+#
+# The PR and target branch get detached worktrees under $PR_REVIEW_DIR (default
+# ~/review). The clone is the first full (not shallow) checkout of the repository:
+# $PR_REVIEW_SRC/<repo> (default ~/dev), then <local-repo>, then a partial clone in
+# $PR_REVIEW_DIR/.clones/<repo>.
+# The window opens in tmux session $PR_REVIEW_SESSION (default dev). Neovim starts
+# through an interactive $SHELL, so .zshrc sets DOTNET_ROOT, nvm and PATH.
+set -euo pipefail
+
+SRC_DIR="${PR_REVIEW_SRC:-$HOME/dev}"
+REVIEW_DIR="${PR_REVIEW_DIR:-$HOME/review}"
+SESSION="${PR_REVIEW_SESSION:-dev}"
+LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/pr-review"
+mkdir -p "$LOG_DIR" "$REVIEW_DIR"
+
+log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >> "$LOG_DIR/log"; }
+fail() {
+  log "error: $*"
+  tmux display-message "pr-review: $*" 2>/dev/null || true
+  echo "pr-review-open: $*" >&2
+  exit 1
+}
+
+url="${1:-}"
+name="${2:-}"
+[ -n "$url" ] || { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+
+if [[ "$url" =~ ^https://dev\.azure\.com/([^/]+)/([^/]+)/_git/([^/]+)/pull[Rr]equest/([0-9]+) ]]; then
+  org="${BASH_REMATCH[1]}" id="${BASH_REMATCH[4]}"
+  pr="$(az repos pr show --id "$id" --organization "https://dev.azure.com/$org" -o json 2>/dev/null)" ||
+    fail "cannot read ADO PR $id"
+  repo="$(jq -r '.repository.name' <<<"$pr")"
+  remote_url="$(jq -r '.repository.webUrl // empty' <<<"$pr")"
+  remote_url="${remote_url:-https://dev.azure.com/$org/${BASH_REMATCH[2]}/_git/$repo}"
+  pr_ref=""
+  src="$(jq -r '.sourceRefName | sub("^refs/heads/"; "")' <<<"$pr")"
+  tgt="$(jq -r '.targetRefName | sub("^refs/heads/"; "")' <<<"$pr")"
+elif [[ "$url" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+) ]]; then
+  repo="${BASH_REMATCH[2]}" id="${BASH_REMATCH[3]}"
+  remote_url="https://github.com/${BASH_REMATCH[1]}/$repo.git"
+  pr_ref="refs/pull/$id/head"
+  pr="$(gh pr view "$url" --json headRefName,baseRefName 2>/dev/null)" || fail "cannot read GitHub PR $id"
+  src="$(jq -r '.headRefName' <<<"$pr")"
+  tgt="$(jq -r '.baseRefName' <<<"$pr")"
+else
+  fail "not a supported PR URL: $url"
+fi
+
+# A full checkout whose origin is this repository.
+usable_clone() {
+  local dir="$1" origin
+  [ -n "$dir" ] && git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || return 1
+  [ "$(git -C "$dir" rev-parse --is-shallow-repository)" = false ] || return 1
+  origin="$(git -C "$dir" remote get-url origin 2>/dev/null)" || return 1
+  origin="${origin%.git}"
+  [[ "${origin,,}" == */"${repo,,}" ]]
+}
+
+clone=""
+for dir in "$SRC_DIR/$repo" "$(git -C "${3:-/nonexistent}" rev-parse --show-toplevel 2>/dev/null)" "$REVIEW_DIR/.clones/$repo"; do
+  if usable_clone "$dir"; then clone="$dir"; break; fi
+done
+if [ -z "$clone" ]; then
+  clone="$REVIEW_DIR/.clones/$repo"
+  log "cloning $remote_url into $clone"
+  git clone -q --filter=blob:none --no-checkout "$remote_url" "$clone" || fail "cannot clone $remote_url"
+fi
+
+src_ref="+refs/heads/$src:refs/remotes/origin/$src"
+[ -n "$pr_ref" ] && src_ref="+$pr_ref:refs/remotes/origin/$src"
+git -C "$clone" fetch -q origin "$src_ref" "+refs/heads/$tgt:refs/remotes/origin/$tgt" ||
+  fail "git fetch failed for $repo ($src, $tgt)"
+
+# Detached worktree at <ref>; an existing one moves to <ref> unless it has local edits.
+worktree_at() {
+  local path="$1" ref="$2"
+  if [ -d "$path" ]; then
+    git -C "$path" checkout -q --detach "$ref" 2>/dev/null || log "kept $path: local changes"
+  else
+    git -C "$clone" worktree add -q --detach "$path" "$ref"
+  fi
+  if [ -d "$clone/node_modules" ] && [ ! -e "$path/node_modules" ]; then
+    ln -s "$clone/node_modules" "$path/node_modules"
+  fi
+}
+
+pr_wt="$REVIEW_DIR/$repo-pr$id"
+base_wt="$REVIEW_DIR/$repo-${tgt//\//-}"
+worktree_at "$pr_wt" "origin/$src"
+worktree_at "$base_wt" "origin/$tgt"
+merge_base="$(git -C "$pr_wt" merge-base "origin/$tgt" HEAD)"
+
+key="$repo#$id"
+base_name="${name:-$repo-$id}"
+base_name="$(printf '%s' "$base_name" | tr -c 'A-Za-z0-9._-' '-' | sed 's/--*/-/g; s/^-//; s/-$//')"
+
+tmux has-session -t "=$SESSION" 2>/dev/null || tmux new-session -d -s "$SESSION" -c "$HOME"
+
+# One window per PR: replace the old window of this PR; avoid a name that another PR uses.
+taken=""
+while IFS=$'\t' read -r wid wname wkey; do
+  if [ "$wkey" = "$key" ]; then
+    tmux kill-window -t "$wid"
+  else
+    taken="$taken|$wname|"
+  fi
+done < <(tmux list-windows -t "=$SESSION" -F $'#{window_id}\t#{window_name}\t#{@review_pr}')
+
+win="$base_name-review"
+[[ "$taken" == *"|$win|"* ]] && win="$base_name-${repo##*.}-$id-review"
+
+tmux new-window -d -t "=$SESSION:" -n "$win" -c "$pr_wt" \
+  -e CFG_REVIEW=1 -e "PR_REVIEW_BASE=$merge_base" -e "PR_REVIEW_BASE_DIR=$base_wt" \
+  -e "PR_REVIEW_TARGET=origin/$tgt" -e "PR_REVIEW_URL=$url" \
+  "${SHELL:-/usr/bin/zsh}" -ic "exec nvim -c 'lua require(\"lbobc.review\").open()'"
+tmux set-option -w -t "=$SESSION:$win" @review_pr "$key"
+tmux set-option -w -t "=$SESSION:$win" automatic-rename off
+
+mkdir -p "$LOG_DIR/worktrees"
+printf 'URL=%s\nKEY=%s\nCLONE=%s\nPR_WT=%s\nBASE_WT=%s\n' "$url" "$key" "$clone" "$pr_wt" "$base_wt" \
+  > "$LOG_DIR/worktrees/$(basename "$pr_wt").env"
+
+log "opened $SESSION:$win for $url ($src -> $tgt) in $pr_wt"
+tmux display-message "PR review ready: $SESSION:$win" 2>/dev/null || true
+echo "$SESSION:$win"

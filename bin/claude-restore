@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Start Claude Code in a pane that tmux-resurrect restored: resume the session that ran there.
+set -u
+
+dir="${XDG_DATA_HOME:-$HOME/.local/share}/tmux/resurrect"
+map="$dir/$(readlink "$dir/last").claude.tsv"
+key=""
+[ -n "${TMUX_PANE:-}" ] && key="$(tmux display-message -p -t "$TMUX_PANE" '#{session_name}:#{window_index}.#{pane_index}')"
+
+id=""
+[ -n "$key" ] && [ -f "$map" ] && id="$(awk -F'\t' -v k="$key" '$1 == k { print $2; exit }' "$map")"
+
+if [ -n "$id" ] && compgen -G "$HOME/.claude/projects/*/$id.jsonl" >/dev/null; then
+  exec claude --resume "$id"
+fi
+
+project="$HOME/.claude/projects/$(pwd | sed 's/[^A-Za-z0-9]/-/g')"
+if compgen -G "$project/*.jsonl" >/dev/null; then
+  exec claude --continue
+fi
+exec claude

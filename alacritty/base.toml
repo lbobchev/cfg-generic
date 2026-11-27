@@ -1,0 +1,61 @@
+# Shared Alacritty base config — used by both native Linux and Windows/WSL.
+# Contains NO [keyboard] bindings and NO theme import, so it never conflicts
+# with the OS-specific bindings file and never goes stale against the theme.
+# The generated top-level alacritty.toml imports this + the OS bindings.
+#
+# E-ink night-mode dark theme: a warm charcoal background, paper-toned ink and
+# a muted/desaturated 16-color ANSI palette (every colour except bright black
+# >= 4.5:1 on the bg). nvim's default (treesitter) syntax highlighting, fzf, ls,
+# git, and bat all read this ANSI palette, so everything reads calm instead of
+# neon-on-black. No theme plugin / no import — inline only.
+
+[font]
+normal = { family = "Cascadia Mono" }
+bold = { family = "Cascadia Mono" }
+italic = { family = "Cascadia Mono" }
+bold_italic = { family = "Cascadia Mono" }
+size = 11
+
+[cursor]
+style = { shape = "Block", blinking = "Always" }
+blink_interval = 300
+
+[window]
+startup_mode = "Fullscreen"
+opacity = 1.0
+padding = { x = 20, y = 20 }
+
+[selection]
+save_to_clipboard = true
+
+[colors.primary]
+background = "#212120"
+foreground = "#cfccc4"
+
+[colors.cursor]
+text = "#212120"
+cursor = "#cfccc4"
+
+[colors.selection]
+text = "CellForeground"
+background = "#45433f"
+
+[colors.normal]
+black   = "#1c1c1b"
+red     = "#c47a70"
+green   = "#9aa38a"
+yellow  = "#c2b08a"
+blue    = "#93a0b8"
+magenta = "#ad97ad"
+cyan    = "#8fb0ab"
+white   = "#a8a59e"
+
+[colors.bright]
+black   = "#7a7873"
+red     = "#d08b80"
+green   = "#a8b198"
+yellow  = "#cdbd98"
+blue    = "#a3afc5"
+magenta = "#bba6bb"
+cyan    = "#9fbdb8"
+white   = "#e6e3dc"
