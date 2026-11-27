@@ -36,7 +36,7 @@ return {
           fuzzy = true,                   -- false = exact-match only
           override_generic_sorter = true,
           override_file_sorter = true,
-          case_mode = "smart_case",       -- case-insensitive unless you type uppercase
+          case_mode = "ignore_case",
         },
       },
     })
